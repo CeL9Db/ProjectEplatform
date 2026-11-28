@@ -199,4 +199,97 @@ class ControllerTest
 				.param("password", "secret"))
 			.andExpect(view().name("redirect:/loginPage"));
 	}
+
+	// ---------- panier ----------
+
+	@Test
+	void ajoutPanier_ajouteLeJeuEtRenvoieLePanierEnJson() throws Exception
+	{
+		when(repos.findById(5)).thenReturn(Optional.of(creerJeu(5, "Celeste")));
+
+		MvcResult resultat = mockMvc.perform(post("/addToFav").param("id_produit", "5"))
+			.andExpect(status().isOk())
+			.andExpect(jsonPath("$.length()").value(1))
+			.andExpect(jsonPath("$[0].id").value(5))
+			.andExpect(jsonPath("$[0].nom_produit").value("Celeste"))
+			.andReturn();
+
+		List<?> panier = (List<?>) resultat.getRequest().getSession().getAttribute("panier");
+		assertEquals(1, panier.size());
+	}
+
+	@Test
+	void ajoutPanier_jeuInconnu_panierResteVide() throws Exception
+	{
+		when(repos.findById(42)).thenReturn(Optional.empty());
+
+		mockMvc.perform(post("/addToFav").param("id_produit", "42"))
+			.andExpect(status().isOk())
+			.andExpect(jsonPath("$.length()").value(0));
+	}
+
+	@Test
+	void ajoutPanier_gardeLesJeuxDejaPresents() throws Exception
+	{
+		List<Jeu> panier = new ArrayList<>(List.of(creerJeu(1, "Minecraft")));
+		when(repos.findById(2)).thenReturn(Optional.of(creerJeu(2, "Terraria")));
+
+		mockMvc.perform(post("/addToFav").param("id_produit", "2").sessionAttr("panier", panier))
+			.andExpect(jsonPath("$.length()").value(2))
+			.andExpect(jsonPath("$[1].nom_produit").value("Terraria"));
+	}
+
+	@Test
+	void suppressionPanier_retireLArticleALaPositionDonnee() throws Exception
+	{
+		List<Jeu> panier = new ArrayList<>(List.of(creerJeu(1, "Minecraft"), creerJeu(2, "Terraria")));
+
+		MvcResult resultat = mockMvc.perform(get("/supprimer_article")
+				.param("id_produit", "0")
+				.sessionAttr("panier", panier))
+			.andExpect(view().name("redirect:/favorPage"))
+			.andReturn();
+
+		@SuppressWarnings("unchecked")
+		List<Jeu> apres = (List<Jeu>) resultat.getRequest().getSession().getAttribute("panier");
+		assertEquals(1, apres.size());
+		assertEquals("Terraria", apres.get(0).getNom_produit());
+	}
+
+	@Test
+	void suppressionPanier_positionInvalide_panierInchange() throws Exception
+	{
+		List<Jeu> panier = new ArrayList<>(List.of(creerJeu(1, "Minecraft")));
+
+		MvcResult resultat = mockMvc.perform(get("/supprimer_article")
+				.param("id_produit", "5")
+				.sessionAttr("panier", panier))
+			.andExpect(view().name("redirect:/favorPage"))
+			.andReturn();
+
+		List<?> apres = (List<?>) resultat.getRequest().getSession().getAttribute("panier");
+		assertEquals(1, apres.size());
+	}
+
+	// ---------- pages simples ----------
+
+	@Test
+	void pageInscription_fournitUnClientVidePourLeFormulaire() throws Exception
+	{
+		mockMvc.perform(get("/registerPage"))
+			.andExpect(status().isOk())
+			.andExpect(view().name("register_page"))
+			.andExpect(model().attributeExists("user"));
+	}
+
+	@Test
+	void pagePersonnelle_transmetLaSessionALaVue() throws Exception
+	{
+		UserSession session = new UserSession("vlad", "vlad@mail.fr", true);
+
+		mockMvc.perform(get("/personalPage").sessionAttr("userSession", session))
+			.andExpect(status().isOk())
+			.andExpect(view().name("personal_page"))
+			.andExpect(model().attribute("userSession", session));
+	}
 }
